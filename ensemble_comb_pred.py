@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd 
 from typing import List, Dict
 from solver.catboost import CatBoostModel
+from solver.deep_forest import DeepForestModel
+from solver.lightgbm import LightGBMModel
 from solver.xgboost import XGBoostModel
 from solver.random_forest import RandomForestModel
 from sklearn.model_selection import train_test_split
@@ -17,6 +19,17 @@ parser.add_argument('--seed', type=int, default=42)
 args = parser.parse_args() 
 
 seed = args.seed
+base_path = os.path.dirname(os.path.abspath(__file__))
+ensemble_name = "Ensemble (CB + RF + DF + XG + LGBM)"
+ensemble_slug = "ensemble-CB+RF+DF+XG+LGBM"
+
+model_specs = [
+    ("CatBoost", CatBoostModel, "CatBoost.pkl"),
+    ("Random Forest", RandomForestModel, "RandomForestModel.pkl"),
+    ("Deep Forest", DeepForestModel, "DeepForestModel.pkl"),
+    ("XGBoost", XGBoostModel, "XGBoost.pkl"),
+    ("LightGBM", LightGBMModel, "LightGBM.pkl"),
+]
 
 def set_seed(seed: int) -> None:
     import random
@@ -26,46 +39,19 @@ def set_seed(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.backends.cudnn.benchmark = False
-    torch.backends.cudnn.determinstic = True
+    torch.backends.cudnn.deterministic = True
     
 set_seed(seed)
 
-
-model1 = CatBoostModel(
-    task_name="PUE",
-    seed=seed,
-)
-
-with open(os.path.join(
-    "models", f"PUEall_data-only_train{seed}", "CatBoost.pkl"
-), "rb+") as f:
-    model1.model = pickle.load(f)
-
-print(model1.model)
-
-model2 = XGBoostModel(
-    task_name="PUE",
-    seed=seed,
-)
-
-with open(os.path.join(
-    "models", f"PUEall_data-only_train{seed}", "XGBoost.pkl"
-), "rb+") as f:
-    model2.model = pickle.load(f)
-
-print(model2.model)
-
-model4 = RandomForestModel(
-    task_name="PUE",
-    seed=seed,
-)
-
-with open(os.path.join(
-    "models", f"PUEall_data-only_train{seed}", "RandomForestModel.pkl"
-), "rb+") as f:
-    model4.model = pickle.load(f)
-
-print(model4.model)
+def load_ensemble_models(model_dir):
+    models = []
+    for model_name, model_class, filename in model_specs:
+        model = model_class(task_name="PUE", seed=seed)
+        with open(os.path.join(model_dir, filename), "rb") as f:
+            model.model = pickle.load(f)
+        print(f"Loaded {model_name}: {model.model}")
+        models.append(model)
+    return models
 
 all_columns = None 
 
@@ -110,8 +96,7 @@ def preprocess_data(data: pd.DataFrame,
     
     return data
 
-base_path = os.path.join(os.path.dirname(os.path.abspath(__file__)))
-results_dir = os.path.join(base_path, 'results', "PUE-ensemble-all", f'{seed}-' + "ensemble-CB+XG+RF")
+results_dir = os.path.join(base_path, 'results', "PUE-ensemble-all", f'{seed}-{ensemble_slug}')
 os.makedirs(results_dir, exist_ok=True)
 
 data_all = pd.read_excel(os.path.join(base_path, 'train1.xlsx')).dropna().copy() 
@@ -119,33 +104,19 @@ data_all = preprocess_data(data_all, remove_indices=['ID', 'PUE'], one_hot_indic
 list0 = data_all.columns.to_list()
 
 
-class WrapedModel:
+class AveragingEnsemble:
     def __init__(self, model_list):
         self.model_list = model_list
     
     def predict(self, X):
-        res = np.zeros((X.shape[0], 1))
-        for model in self.model_list:
-            res += ((1 / len(self.model_list)) * model.predict(X).reshape(-1, 1))
-        return res 
+        predictions = np.column_stack([
+            model.predict(X).reshape(-1) for model in self.model_list
+        ])
+        return predictions.mean(axis=1, keepdims=True)
 
 
-with open(os.path.join(
-    "models", f"PUE-all_data{seed}", "CatBoost.pkl"
-), "rb+") as f:
-    model1.model = pickle.load(f)
-
-with open(os.path.join(
-    "models", f"PUE-all_data{seed}", "XGBoost.pkl"
-), "rb+") as f:
-    model2.model = pickle.load(f)
-
-with open(os.path.join(
-    "models", f"PUE-all_data{seed}", "RandomForestModel.pkl"
-), "rb+") as f:
-    model4.model = pickle.load(f)
-
-wraped_model = WrapedModel([model1, model2, model4])
+full_data_model_dir = os.path.join(base_path, "models", f"PUE-all_data{seed}")
+ensemble_model = AveragingEnsemble(load_ensemble_models(full_data_model_dir))
 
 
 
@@ -182,7 +153,7 @@ def combine_pred(pred_file):
         pred_data_new = pred_data.assign(**new_columns)
         pred_data_processed = preprocess_data(pred_data_new, remove_indices=['ID'], one_hot_indices=['Climate_Zone', 'Crop_type', 'fertilizer_type', 'fertilizer_placement', 'crop_residue', 'tillage', 'Cropping_Systems'], all_possible_values=all_possible_values)
         
-        pred_TOP = wraped_model.predict(pred_data_processed)
+        pred_TOP = ensemble_model.predict(pred_data_processed)
 
 
         
@@ -214,7 +185,7 @@ def combine_pred(pred_file):
     pred_data['Min_Prediction_Combination'] = min_combinations
     pred_data['Min_Value'] = all_predictions.min(axis=1)
 
-    pred_data.to_excel(os.path.join(results_dir, f'MAX-Predict-{pred_file}-PUE-Ensemble (CB + XG + RF).xlsx'))
+    pred_data.to_excel(os.path.join(results_dir, f'MAX-Predict-{pred_file}-PUE-{ensemble_name}.xlsx'))
 
 combine_pred('rice')
 combine_pred('maize')

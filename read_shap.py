@@ -20,7 +20,7 @@ matplotlib.rcParams.update(params)
 plt.rc('font',family='Times New Roman')
 
 env2methodseed = {
-    'PUE': [('Ensemble (CB + XG + RF)', i) for i in range(42, 55)]
+    'PUE': [('Ensemble (CB + RF + DF + XG + LGBM)', i) for i in range(42, 55)]
 }
 
 base_path = os.path.join(os.path.dirname(os.path.abspath(__file__)))
@@ -71,7 +71,7 @@ for env, method_seed_pairs in env2methodseed.items():
         
     for method, seed in method_seed_pairs:
         print(method, seed)
-        path = os.path.join(results_dir, env + '-ensemble-all', f'{seed}-ensemble-CB+XG+RF')
+        path = os.path.join(results_dir, env + '-ensemble-all', f'{seed}-ensemble-CB+RF+DF+XG+LGBM')
         if not os.path.exists(os.path.join(path, 'shap_values50.npy')):
             continue
         shap_values = np.load(os.path.join(path, 'shap_values50.npy'))

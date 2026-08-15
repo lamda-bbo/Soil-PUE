@@ -7,7 +7,7 @@ This repository contains the core machine-learning code used to model phosphorus
 ## Repository structure
 
 - `main.py`: trains and evaluates an individual model.
-- `ensemble.py`: evaluates the CatBoost, XGBoost, and Random Forest ensemble and generates predictions.
+- `ensemble.py`: evaluates the five-model ensemble and generates predictions.
 - `ensemble_comb_pred.py`: evaluates management-practice combinations with the ensemble model.
 - `read_shap.py`: processes SHAP outputs for model interpretation.
 - `solver/`: implementations of the supported regression models.
@@ -52,11 +52,13 @@ CatBoost, DeepForest, FTTransformer, MLP, ResNet
 
 To enable hyperparameter optimization, add `--optimize-hyperparams`. The optimization method can be selected with `--optimize-method BayesOpt` or `--optimize-method GridSearch`.
 
-After training Random Forest, CatBoost, and XGBoost for the same seed, run the ensemble workflow with:
+After training CatBoost, Random Forest, Deep Forest, XGBoost, and LightGBM for the same seed, run the ensemble workflow with:
 
 ```bash
 python ensemble.py --seed 42
 ```
+
+The ensemble prediction is the unweighted arithmetic mean of the outputs from all five models.
 
 The experiments use 13 consecutive random seeds, from `42` through `54` (inclusive). The batch scripts run this complete seed set. Review their GPU and concurrency settings before running them on a different system.
 
